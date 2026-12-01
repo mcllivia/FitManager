@@ -1,0 +1,21 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import authRoutes from './routes/auth.js';
+import crudRoutes from './routes/crud.js';
+import negocio, { sincronizar } from './routes/negocio.js';
+import { seed } from './db/seed.js';
+seed(); sincronizar();
+const app = express();
+app.use(cors()); app.use(express.json({ limit: '5mb' }));
+app.use('/api/auth', authRoutes);
+app.use('/api/negocio', negocio);
+app.use('/api', crudRoutes);
+const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
+if (fs.existsSync(dist)) { app.use(express.static(dist)); app.get('*', (_, res) => res.sendFile(path.join(dist, 'index.html'))); }
+app.use((e, _, res, __) => { console.error(e); res.status(500).json({ erro: 'Erro interno do servidor.' }); });
+const port = process.env.PORT || 3001;
+app.listen(port, () => console.log(`API FitManager em http://localhost:${port}`));
