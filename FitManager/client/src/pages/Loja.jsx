@@ -1,0 +1,32 @@
+import { useEffect, useState } from 'react';
+import { ShoppingCart, Trash2, Plus, Minus, AlertTriangle } from 'lucide-react';
+import { api, getUser } from '../services/api';
+import CrudPage from '../components/CrudPage';
+import { Badge, Header, Empty } from '../components/UI';
+import { brl, dt } from '../utils/format';
+export const CATS = ['Whey protein', 'Creatina', 'Pré-treino', 'Vitaminas', 'Barras de proteína', 'Camisetas', 'Shorts', 'Leggings', 'Regatas', 'Acessórios de academia'];
+const Produtos = () => <CrudPage title="Produtos" endpoint="produtos" writeRoles={['admin', 'recep']} search={['nome', 'categoria']} defaults={{ estoque: 0, estoque_min: 5 }}
+  fields={[{ k: 'nome', label: 'Nome', req: 1 }, { k: 'categoria', label: 'Categoria', type: 'select', options: CATS, req: 1, filtro: 1 }, { k: 'descricao', label: 'Descrição', type: 'textarea' }, { k: 'preco_compra', label: 'Preço de compra', type: 'money', req: 1 }, { k: 'preco_venda', label: 'Preço de venda', type: 'money', req: 1 }, { k: 'estoque', label: 'Estoque', type: 'number', min: 0 }, { k: 'estoque_min', label: 'Estoque mínimo', type: 'number', min: 0 }, { k: 'foto', label: 'Foto', type: 'image' }]}
+  columns={[{ k: 'nome', label: 'Produto', render: r => <div className="row">{r.foto && <img className="thumb" src={r.foto} />}<div>{r.nome}<div className="muted">{r.categoria}</div></div></div> }, { label: 'Compra', render: r => brl(r.preco_compra) }, { k: 'preco_venda', label: 'Venda', render: r => brl(r.preco_venda) }, { label: 'Margem', render: r => r.preco_compra ? (((r.preco_venda - r.preco_compra) / r.preco_venda) * 100).toFixed(0) + '%' : '-' }, { k: 'estoque', label: 'Estoque', render: r => r.estoque <= r.estoque_min ? <span className="low"><AlertTriangle size={14} /> {r.estoque} (baixo)</span> : r.estoque }]} />;
+function PDV() {
+  const [prods, setProds] = useState([]); const [cart, setCart] = useState([]); const [alunos, setAlunos] = useState([]); const [q, setQ] = useState(''); const [desc, setDesc] = useState(0); const [forma, setForma] = useState('Pix'); const [aluno, setAluno] = useState(''); const [msg, setMsg] = useState(null);
+  const load = () => api.get('/produtos').then(setProds); useEffect(() => { load(); api.get('/alunos').then(setAlunos); }, []);
+  const add = (p, n = 1) => setCart(c => { const i = c.find(x => x.id === p.id); const qtd = Math.max(0, (i?.qtd || 0) + n); if (qtd > p.estoque) { setMsg({ e: 1, t: 'Estoque insuficiente.' }); return c; } return qtd === 0 ? c.filter(x => x.id !== p.id) : i ? c.map(x => x.id === p.id ? { ...x, qtd } : x) : [...c, { ...p, qtd }]; });
+  const sub = cart.reduce((s, i) => s + i.preco_venda * i.qtd, 0), total = Math.max(0, sub - desc);
+  const fin = async () => { try { await api.post('/negocio/vendas', { itens: cart.map(i => ({ produto_id: i.id, qtd: i.qtd })), desconto: +desc || 0, forma, aluno_id: aluno || null }); setCart([]); setDesc(0); setMsg({ t: 'Venda registrada com sucesso!' }); load(); } catch (e) { setMsg({ e: 1, t: e.message }); } };
+  return <div>{msg && <div className={msg.e ? 'error' : 'ok'} onClick={() => setMsg(null)}>{msg.t}</div>}<div className="pdv">
+    <div className="panel"><input placeholder="Buscar produto…" value={q} onChange={e => setQ(e.target.value)} style={{ marginBottom: 10 }} /><div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(230px,1fr))' }}>
+      {prods.filter(p => p.nome.toLowerCase().includes(q.toLowerCase())).map(p => <div className="prod" key={p.id}><div><b>{p.nome}</b><div className="muted">{brl(p.preco_venda)} · estoque {p.estoque}</div></div><button className="btn sm" disabled={!p.estoque} onClick={() => add(p)}><Plus size={14} /></button></div>)}</div></div>
+    <div className="panel"><h3><ShoppingCart size={16} /> Carrinho</h3>{cart.length ? cart.map(i => <div className="list-item" key={i.id}><span>{i.nome}<div className="muted">{brl(i.preco_venda)}</div></span><span className="row"><button className="icon" onClick={() => add(i, -1)}><Minus size={14} /></button>{i.qtd}<button className="icon" onClick={() => add(i, 1)}><Plus size={14} /></button></span></div>) : <Empty t="Carrinho vazio." />}
+      <div className="form" style={{ gridTemplateColumns: '1fr', marginTop: 12 }}><label>Aluno (opcional)<select value={aluno} onChange={e => setAluno(e.target.value)}><option value="">Venda avulsa</option>{alunos.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}</select></label>
+        <label>Desconto (R$)<input type="number" min="0" value={desc} onChange={e => setDesc(e.target.value)} /></label><label>Pagamento<select value={forma} onChange={e => setForma(e.target.value)}>{['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito'].map(x => <option key={x}>{x}</option>)}</select></label>
+        <div className="list-item"><span>Subtotal</span><span>{brl(sub)}</span></div><div className="list-item"><b>Total</b><b style={{ color: 'var(--lime)', fontSize: 20 }}>{brl(total)}</b></div><button className="btn" disabled={!cart.length} onClick={fin}>Finalizar venda</button></div></div></div></div>;
+}
+function Historico() {
+  const [v, setV] = useState([]); const [al, setAl] = useState([]); const load = () => api.get('/negocio/vendas').then(setV); useEffect(() => { load(); api.get('/alunos').then(setAl); }, []);
+  return <div className="table-wrap">{v.length ? <table><thead><tr><th>#</th><th>Data</th><th>Itens</th><th>Cliente</th><th>Pagamento</th><th>Desconto</th><th>Total</th><th /></tr></thead><tbody>{v.map(x => <tr key={x.id}><td>{x.id}</td><td>{dt(x.data)}</td><td>{x.itens.map(i => `${i.qtd}x ${i.nome}`).join(', ')}</td><td>{al.find(a => a.id === x.aluno_id)?.nome || 'Avulsa'}</td><td>{x.forma}</td><td>{brl(x.desconto)}</td><td>{brl(x.total)}</td><td>{getUser().perfil === 'admin' && <button className="icon danger" title="Cancelar venda (devolve estoque)" onClick={async () => { if (confirm('Cancelar venda? O estoque será devolvido.')) { await api.del('/negocio/vendas/' + x.id); load(); } }}><Trash2 size={16} /></button>}</td></tr>)}</tbody></table> : <Empty />}</div>;
+}
+export default function Loja() {
+  const [t, setT] = useState('pdv');
+  return <div><Header title="Loja" /><div className="tabs">{[['pdv', 'Nova venda'], ['prod', 'Produtos e estoque'], ['hist', 'Histórico de vendas']].map(([k, l]) => <button key={k} className={t === k ? 'on' : ''} onClick={() => setT(k)}>{l}</button>)}</div>{t === 'pdv' ? <PDV /> : t === 'prod' ? <Produtos /> : <Historico />}</div>;
+}
